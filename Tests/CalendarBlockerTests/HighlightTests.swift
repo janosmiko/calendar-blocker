@@ -11,7 +11,7 @@ struct HighlightTests {
     private func result(_ modes: [String: CopyMode], startsIn offset: TimeInterval = 3600, declined: Bool = false, allDay: Bool = false) -> Highlight? {
         let start = now + offset
         let event = EventSnapshot(localID: "e", externalID: "e", calendarID: "work4", title: "Event",
-                                  start: start, end: start + 1800, isAllDay: allDay, isDeclined: declined)
+                                  start: start, end: start + 1800, isAllDay: allDay, reply: declined ? .declined : nil)
         return Highlight(EventItem(event: event, modes: modes), in: overview, now: now)
     }
 

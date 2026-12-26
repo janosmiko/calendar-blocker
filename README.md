@@ -18,21 +18,30 @@ make reinstall
 ## Use
 
 1. Select an event and set a mode for each target calendar.
-2. The first time you select Details for a calendar, confirm that it can receive event details.
+2. In Settings, turn on "Personal" for the calendars that receive event details without a warning.
 3. Click "Save as preset" to use the same modes for other events from that calendar.
 4. Click the calendar button to see the whole week. The icons on an event show where its copies are.
 5. Click the highlight button to mark events that miss copies. A solid border means no copies, and a dashed border means that some are missing.
-6. In Settings, change the order of the calendars, hide calendars or declined events, or turn off Details.
+6. For an invitation, click Accept, Maybe, or Decline. The organizer can see your reply.
+7. Open the Inbox in the menu bar or in the week window to see the new events that have no copy. Block an event, or click "Ignore" to remove it from the list.
+8. In Settings, change the order of the calendars, hide calendars or declined events, or change which ones are personal.
 
 ## Behavior
 
-- Copies follow their original while the app runs. The app never changes an original.
+- Copies follow their original while the app runs. The app changes only your reply in an original, and only when you click a reply button.
 - The random reference code in the notes (`Ref: cb-...`) lets the app recognize its own copies.
-- When you turn off Details for a calendar, the app changes its Details copies from the past year to Busy.
+- For a calendar that is not personal, the app shows a warning each time you select Details. Your confirmation covers only that event or series.
+- A preset copies only Busy to a calendar that is not personal.
+- When you turn off "Personal" for a calendar, the app changes its Details copies from the past year to Busy.
 - When an original disappears, the app deletes its copies after 10 minutes.
 - When you delete a copy by hand, the app does not create it again.
 - For a repeating event, select "This event" or "All events". With "All events", the app copies the next 90 days and adds later occurrences while it runs.
 - One occurrence can have its own mode. A later change to "All events" replaces it.
 - When you hide declined events, "All events" does not copy declined occurrences. Existing copies stay, and their event stays visible.
 - The highlight ignores past events, declined events, all-day events, and hidden calendars.
+- A declined event keeps its copies until you turn them off.
+- Replies use an internal part of macOS, because EventKit has no public function for them. A macOS update can break them.
+- When a new invitation arrives, a notification reminds you to block it. "Apply preset" blocks it at once, and for a repeating event it blocks the whole series.
+- The inbox shows a repeating event once, and "All events" is the default there. The menu bar icon shows the number of events in the inbox.
+- The inbox and the reminders skip all-day events, declined events, hidden calendars, and events that were there when the app first saw the calendar.
 - The app keeps its data in `~/Library/Application Support/CalendarBlocker/state.json`. Without this file, copies stop following their originals.

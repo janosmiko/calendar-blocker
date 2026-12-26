@@ -2,11 +2,15 @@ import SwiftUI
 
 struct EventListView: View {
     let model: AppModel
+    var isInbox = false
     @State private var expandedID: String?
+
+    private var items: [EventItem] { isInbox ? model.inbox : model.overview.items }
+    private var openID: String? { isInbox ? model.openInboxID : expandedID }
 
     private var sections: [(day: Date, items: [EventItem])] {
         let today = Calendar.current.startOfDay(for: .now)
-        return Dictionary(grouping: model.overview.items) { max(today, Calendar.current.startOfDay(for: $0.event.start)) }
+        return Dictionary(grouping: items) { max(today, Calendar.current.startOfDay(for: $0.event.start)) }
             .sorted { $0.key < $1.key }
             .map { (day: $0.key, items: $0.value) }
     }
@@ -21,15 +25,16 @@ struct EventListView: View {
                         .padding(.top, 8)
                         .accessibilityAddTraits(.isHeader)
                     ForEach(section.items) { item in
-                        EventRow(model: model, item: item, isExpanded: expandedID == item.id) {
-                            expandedID = expandedID == item.id ? nil : item.id
+                        EventRow(model: model, item: item, isExpanded: openID == item.id, isInInbox: isInbox) {
+                            let id = openID == item.id ? nil : item.id
+                            if isInbox { model.openInInbox(id) } else { expandedID = id }
                         }
                     }
                 }
-                if model.overview.items.isEmpty {
-                    Text("No events in the next \(model.days) days.").foregroundStyle(.secondary).padding(.vertical)
+                if items.isEmpty {
+                    Text(isInbox ? "No new events to block." : "No events in the next \(model.days) days.").foregroundStyle(.secondary).padding(.vertical)
                 }
-                if model.days < 365 { Button("Show more days", action: model.showMoreDays).padding(.top, 8) }
+                if !isInbox, model.days < 365 { Button("Show more days", action: model.showMoreDays).padding(.top, 8) }
             }
             .padding(12)
         }

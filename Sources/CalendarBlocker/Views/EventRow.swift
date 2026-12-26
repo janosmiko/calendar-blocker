@@ -4,6 +4,8 @@ struct EventRow: View {
     let model: AppModel
     let item: EventItem
     let isExpanded: Bool
+    /// An event in the inbox stands for its whole series.
+    var isInInbox = false
     let toggle: () -> Void
     @AppStorage(Highlight.key) private var highlights = false
 
@@ -19,10 +21,19 @@ struct EventRow: View {
                     .buttonStyle(.plain)
                     .accessibilityHint(isExpanded ? "Hides the target calendars" : "Shows the target calendars")
                 if let preset, preset != item.modes {
-                    Button("Apply preset") { model.applyPreset(to: event) }
+                    Button("Apply preset") {
+                        if isInInbox, event.occurrence != nil {
+                            model.applyPresetToSeries(of: event)
+                        } else {
+                            model.applyPreset(to: event)
+                        }
+                    }
+                }
+                if isInInbox {
+                    Button("Ignore") { model.ignore(event) }.help("Remove from the inbox without a copy")
                 }
             }
-            if isExpanded { TargetsView(model: model, item: item).padding(.leading, 20) }
+            if isExpanded { TargetsView(model: model, item: item, wholeSeries: isInInbox && event.occurrence != nil).padding(.leading, 20) }
         }
         .padding(8)
         .background(.quaternary.opacity(isExpanded ? 0.6 : 0), in: .rect(cornerRadius: 8))

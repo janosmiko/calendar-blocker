@@ -44,6 +44,14 @@ final class FakeGateway: CalendarGateway, @unchecked Sendable {
         stored.removeAll { $0.localID == localID && $0.calendarID == calendarID }
     }
 
+    func reply(_ reply: Reply, to event: EventSnapshot, wholeSeries: Bool) throws {
+        if failsWrites { throw GatewayError.replyNotSaved }
+        for index in stored.indices where stored[index].calendarID == event.calendarID
+            && stored[index].seriesID == event.seriesID && (wholeSeries || stored[index].occurrence == event.occurrence) {
+            stored[index].reply = reply
+        }
+    }
+
     func edit(_ localID: String, _ change: (inout EventSnapshot) -> Void) {
         guard let index = stored.firstIndex(where: { $0.localID == localID }) else { return }
         change(&stored[index])

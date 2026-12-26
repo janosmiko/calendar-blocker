@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// The mode of one event in each target calendar.
+/// The reply to an invitation and the mode of the event in each target calendar.
 struct TargetsView: View {
     let model: AppModel
     let item: EventItem
     @State private var confirmingID: String?
-    @State private var wholeSeries = false
+    @State var wholeSeries = false
 
     private var event: EventSnapshot { item.event }
     private var modes: [String: CopyMode] { wholeSeries ? item.seriesModes : item.modes }
@@ -17,13 +17,18 @@ struct TargetsView: View {
     var body: some View {
         VStack(alignment: .leading) {
             if event.occurrence != nil {
-                Picker("Copy", selection: $wholeSeries) {
+                Picker("Apply to", selection: $wholeSeries) {
                     Text("This event").tag(false)
                     Text("All events").tag(true)
                 }
                 .pickerStyle(.segmented)
                 .fixedSize()
                 .onChange(of: wholeSeries) { confirmingID = nil }
+            }
+            if event.canReply {
+                ReplyButtons(current: wholeSeries ? nil : event.reply) {
+                    model.reply($0, to: event, wholeSeries: wholeSeries)
+                }
             }
             ForEach(model.overview.targets(for: event.calendarID)) { target in
                 ModePicker(target: target, mode: confirmingID == target.id ? .details : modes[target.id] ?? .off) {
@@ -46,25 +51,17 @@ struct TargetsView: View {
     }
 
     private func select(_ mode: CopyMode, _ target: CalendarInfo) {
-        let needsPermission = mode == .details && !model.overview.detailsCalendarIDs.contains(target.id)
-        confirmingID = needsPermission ? target.id : nil
-        if !needsPermission { model.setMode(mode, target: target.id, event: event, wholeSeries: wholeSeries) }
+        let needsWarning = mode == .details && !model.overview.detailsCalendarIDs.contains(target.id)
+        confirmingID = needsWarning ? target.id : nil
+        if !needsWarning { model.setMode(mode, target: target.id, event: event, wholeSeries: wholeSeries) }
     }
 
     private func confirmation(_ target: CalendarInfo) -> some View {
-        VStack(alignment: .leading) {
-            Text("Everyone who can open \(target.title) can read the title, notes, and guest names.")
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Button("Allow details in \(target.title)") {
-                    confirmingID = nil
-                    model.allowDetailsAndCopy(to: target.id, event: event, wholeSeries: wholeSeries)
-                }
-                Button("Cancel") { confirmingID = nil }
-            }
+        DetailsWarning(target: target, sourceName: sourceName, wholeSeries: wholeSeries) {
+            confirmingID = nil
+            model.setMode(.details, target: target.id, event: event, wholeSeries: wholeSeries, confirmed: true)
+        } cancel: {
+            confirmingID = nil
         }
-        .font(.callout)
-        .padding(8)
-        .background(.yellow.opacity(0.2), in: .rect(cornerRadius: 6))
     }
 }

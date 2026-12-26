@@ -7,13 +7,16 @@ struct CalendarBlockerApp: App {
     init() {
         let model = AppModel()
         _model = State(initialValue: model)
+        model.listenForReminders()
         // The popover loads its content on the first click, but copies must follow from launch.
         Task { await model.start() }
     }
 
     var body: some Scene {
-        MenuBarExtra("Calendar Blocker", systemImage: "calendar.badge.lock") {
+        MenuBarExtra {
             PopoverView(model: model)
+        } label: {
+            MenuBarLabel(model: model)
         }
         .menuBarExtraStyle(.window)
 

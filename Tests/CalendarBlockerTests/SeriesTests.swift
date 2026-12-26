@@ -221,12 +221,30 @@ final class SeriesTests {
 
     @Test func hiddenDeclinedOccurrencesAreNotCopiedUntilTheUserAcceptsThem() async throws {
         try await blocker.setHidesDeclined(true)
-        gateway.stored[1].isDeclined = true
+        gateway.stored[1].reply = .declined
         _ = await blocker.setSeriesMode(.busy, target: "work1", source: events[0])
         #expect(copies().count == 12)
         #expect(await blocker.overview(days: 10).items.count == 1)
-        gateway.stored[1].isDeclined = false
+        gateway.stored[1].reply = .accepted
         _ = await blocker.reconcile()
         #expect(copies().count == 13)
+    }
+
+    @Test func replyCoversOneOccurrenceOrTheWholeSeries() async {
+        #expect(await blocker.reply(.declined, to: events[1], wholeSeries: false).isEmpty)
+        #expect(gateway.stored.filter { $0.reply == .declined }.map(\.start) == [events[1].start])
+        #expect(await blocker.reply(.accepted, to: events[1], wholeSeries: true).isEmpty)
+        #expect(gateway.stored.allSatisfy { $0.reply == .accepted })
+    }
+
+    @Test func confirmedDetailsCoverTheWholeSeriesAndLaterOccurrences() async {
+        _ = await blocker.setSeriesMode(.busy, target: "work2", source: events[0])
+        _ = await blocker.setSeriesMode(.details, target: "work2", source: events[0], confirmed: true)
+        gateway.clock += Self.week
+        _ = await blocker.reconcile()
+        #expect(copies("work2").count == 14)
+        #expect(copies("work2").allSatisfy { $0.title == "Weekly" })
+        _ = await blocker.setSeriesMode(.details, target: "work2", source: events[2])
+        #expect(copies("work2").filter { $0.end > gateway.clock }.allSatisfy { $0.title == "Busy" })
     }
 }

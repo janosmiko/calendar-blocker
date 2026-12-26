@@ -22,6 +22,7 @@ import Testing
         _ = await blocker.setMode(.busy, target: "work1", source: gateway.stored[0])
         let model = AppModel(blocker: blocker)
         await model.sync()
+        #expect(model.inbox.isEmpty)
         let item = try #require(model.overview.items.first)
         #expect(item.modes == ["personal1": .details, "work1": .busy])
 
@@ -51,10 +52,14 @@ import Testing
         UserDefaults.standard.register(defaults: [Highlight.key: true])
         try draw(WeekView(model: model).frame(width: 1100, height: 760), "week")
         try draw(PopoverView(model: model), "list")
+        #expect(model.inbox.map(\.event.title) == ["Late 0"])
+        try draw(PopoverView(model: model, showsInbox: true), "inbox")
         try draw(EventRow(model: model, item: item, isExpanded: true, toggle: {}).padding().frame(width: 440, height: 360), "row")
         var repeating = item
-        repeating = EventItem(event: { var event = item.event; event.occurrence = event.start; return event }(), modes: item.modes)
+        repeating = EventItem(event: { var event = item.event; event.occurrence = event.start; event.reply = .tentative; event.canReply = true; return event }(), modes: item.modes)
         try draw(EventRow(model: model, item: repeating, isExpanded: true, toggle: {}).padding().frame(width: 440, height: 400), "series")
+        try draw(DetailsWarning(target: gateway.calendarList[1], sourceName: "work1", wholeSeries: false, share: {}, cancel: {})
+            .padding().frame(width: 420), "warning")
         try draw(SettingsView(model: model).frame(width: 440, height: 560), "settings")
     }
 

@@ -66,7 +66,7 @@ actor Blocker {
         let today = Calendar.current.startOfDay(for: now())
         return Overview(calendars: orderedCalendars(),
                         items: items(from: today, to: today.addingTimeInterval(Double(days) * Self.day)),
-                        presets: state.presets, detailsCalendarIDs: state.detailsCalendarIDs,
+                        presets: allowedPresets(), detailsCalendarIDs: state.detailsCalendarIDs,
                         hiddenCalendarIDs: state.hiddenCalendarIDs, hidesDeclined: state.hidesDeclined ?? false)
     }
 
@@ -80,12 +80,14 @@ actor Blocker {
                 !event.isCancelled && !(copiesByCalendar[event.calendarID] ?? []).contains { $0.isExactly(event) }
             }
             .sorted { ($0.start, $0.title) < ($1.start, $1.title) }
-            .map { event in
-                EventItem(event: event, modes: modes(of: event),
-                          seriesModes: ruleIndex(for: event).map { rules[$0].targets.mapValues(\.mode) } ?? [:])
-            }
+            .map(item)
             // A declined event with copies stays visible, because the user needs it to turn the copies off.
             .filter { !isHidden($0.event) || !$0.modes.isEmpty }
+    }
+
+    private func item(_ event: EventSnapshot) -> EventItem {
+        EventItem(event: event, modes: modes(of: event),
+                  seriesModes: ruleIndex(for: event).map { rules[$0].targets.mapValues(\.mode) } ?? [:])
     }
 
     private func isHidden(_ event: EventSnapshot) -> Bool { event.isDeclined && state.hidesDeclined == true }
@@ -100,6 +102,81 @@ actor Blocker {
         let order = state.calendarOrder ?? []
         let known = order.compactMap { id in calendars.first { $0.id == id } }
         return known + calendars.filter { !order.contains($0.id) }
+    }
+
+    // MARK: Inbox
+
+    /// Puts new events in the inbox and returns them. A series counts once.
+    /// `openID` is the event that the user has open, so it stays in the inbox after its first copy.
+    func newEvents(openID: String? = nil) -> [EventSnapshot] {
+        let targets = Overview(calendars: gateway.calendars(), hiddenCalendarIDs: state.hiddenCalendarIDs)
+        let all = Set(targets.calendars.map(\.id))
+        guard !all.isEmpty else { return [] }
+        let before = state
+        let events = eventsOfOneYear(in: all)
+        let known = state.seenEvents ?? [:]
+        // An account that syncs again drops its events for a while, so the app forgets an event only after 30 days.
+        var seen = known.mapValues { $0.filter { $0.value > now().addingTimeInterval(-30 * Self.day) } }
+        for id in all where seen[id] == nil { seen[id] = [:] }
+        var inbox = state.inbox ?? [:]
+        let open = events.first { item($0).id == openID }
+
+        var new: [EventSnapshot] = []
+        for event in events {
+            let last = seen[event.calendarID]?[event.inboxKey]
+            // One refresh per day avoids a write to disk on every sync.
+            if (last ?? .distantPast) < now().addingTimeInterval(-Self.day) { seen[event.calendarID]?[event.inboxKey] = now() }
+            // The first sync of a calendar only records what is there.
+            if last == nil, known[event.calendarID] != nil, needsCopy(event),
+               !targets.targets(for: event.calendarID).isEmpty, modes(of: event).isEmpty {
+                new.append(event)
+                inbox[event.calendarID, default: []].insert(event.inboxKey)
+            } else if inbox[event.calendarID]?.contains(event.inboxKey) == true, !modes(of: event).isEmpty,
+                      event.calendarID != open?.calendarID || event.inboxKey != open?.inboxKey {
+                inbox[event.calendarID]?.remove(event.inboxKey)
+            }
+        }
+        state.seenEvents = seen
+        state.inbox = Dictionary(uniqueKeysWithValues: inbox.map { id, keys in (id, keys.filter { seen[id]?[$0] != nil }) })
+            .filter { !$0.value.isEmpty }
+        // After a failed write, the next change saves it. The worst result is a second reminder after a restart.
+        if state != before { try? file.save(state) }
+        return new
+    }
+
+    /// The next occurrence of every new event that has no copy.
+    func inbox(openID: String? = nil) -> [EventItem] {
+        let inbox = state.inbox ?? [:]
+        let calendars = Set(inbox.keys).intersection(gateway.calendars().map(\.id))
+        guard !calendars.isEmpty else { return [] }
+        let events = eventsOfOneYear(in: calendars)
+            .filter { needsCopy($0) && inbox[$0.calendarID]?.contains($0.inboxKey) == true }
+        return Dictionary(grouping: events) { [$0.calendarID, $0.inboxKey] }.values
+            .compactMap { occurrences in
+                let item = item(occurrences[0])
+                return item.id == openID || occurrences.allSatisfy { modes(of: $0).isEmpty } ? item : nil
+            }
+            .sorted { ($0.event.start, $0.event.title) < ($1.event.start, $1.event.title) }
+    }
+
+    func ignore(_ event: EventSnapshot) throws {
+        state.inbox?[event.calendarID]?.remove(event.inboxKey)
+        try file.save(state)
+    }
+
+    private func needsCopy(_ event: EventSnapshot) -> Bool {
+        !event.isDeclined && !event.isAllDay && !state.hiddenCalendarIDs.contains(event.calendarID)
+    }
+
+    private func eventsOfOneYear(in calendarIDs: Set<String>) -> [EventSnapshot] {
+        gateway.events(in: calendarIDs, from: now(), to: now().addingTimeInterval(365 * Self.day))
+            .filter { !$0.isCancelled && !$0.isCopy && $0.end > now() }
+            .sorted { $0.start < $1.start }
+    }
+
+    func event(calendarID: String, seriesID: String, start: Date) -> EventSnapshot? {
+        gateway.events(in: [calendarID], from: start.addingTimeInterval(-60), to: start.addingTimeInterval(60))
+            .first { $0.seriesID == seriesID && $0.start == start }
     }
 
     // MARK: Settings
@@ -123,14 +200,23 @@ actor Blocker {
         try file.save(state)
     }
 
-    /// Existing Details copies in the calendar become Busy when it loses the permission.
+    /// A preset never copies details to a calendar that is not personal, because it shows no warning.
+    private func allowedPresets() -> [String: [String: CopyMode]] {
+        state.presets.mapValues { preset in
+            Dictionary(uniqueKeysWithValues: preset.map { ($0.key, allowed($0.value, in: $0.key)) })
+        }
+    }
+
+    /// Existing Details copies in the calendar become Busy when it loses the permission, also the confirmed ones.
     func setDetailsAllowed(_ allowed: Bool, calendarID: String) throws -> [String] {
         if allowed { state.detailsCalendarIDs.insert(calendarID) } else { state.detailsCalendarIDs.remove(calendarID) }
         try file.save(state)
         guard !allowed else { return [] }
         for index in rules.indices where rules[index].targets[calendarID]?.mode == .details {
-            rules[index].targets[calendarID]?.mode = .busy
+            rules[index].targets[calendarID] = SeriesRule.Target(
+                mode: .busy, handled: rules[index].targets[calendarID]?.handled ?? [])
         }
+        for index in state.links.indices { state.links[index].copies[calendarID]?.detailsConfirmed = nil }
         let problems = redactDetails()
         try file.save(state)
         return problems
@@ -140,6 +226,15 @@ actor Blocker {
         let modes = modes(of: source)
         state.presets[source.calendarID] = modes.isEmpty ? nil : modes
         try file.save(state)
+    }
+
+    func reply(_ reply: Reply, to event: EventSnapshot, wholeSeries: Bool) -> [String] {
+        do {
+            try gateway.reply(reply, to: event, wholeSeries: wholeSeries)
+            return []
+        } catch {
+            return [message(error, target: event.calendarID, title: event.title)]
+        }
     }
 
     // MARK: Copying
@@ -161,14 +256,17 @@ actor Blocker {
     }
 
     /// Changes every future occurrence, also the ones that have a mode of their own in this calendar.
-    func setSeriesMode(_ requested: CopyMode, target: String, source: EventSnapshot) -> [String] {
+    func setSeriesMode(_ requested: CopyMode, target: String, source: EventSnapshot,
+                       confirmed: Bool = false) -> [String] {
         guard source.occurrence != nil, !source.seriesID.isEmpty, target != source.calendarID else { return [] }
-        let mode = allowed(requested, in: target)
+        let mode = allowed(requested, in: target, confirmed: confirmed)
+        let detailsConfirmed = mode == .details && confirmed ? true : nil
         let index = ruleIndex(for: source) ?? {
             rules.append(SeriesRule(calendarID: source.calendarID, seriesID: source.seriesID, lastSeen: now()))
             return rules.count - 1
         }()
-        rules[index].targets[target] = mode == .off ? nil : SeriesRule.Target(mode: mode)
+        rules[index].targets[target] = mode == .off ? nil
+            : SeriesRule.Target(mode: mode, detailsConfirmed: detailsConfirmed)
         if rules[index].targets.isEmpty { rules.remove(at: index) }
 
         // The mode is stored first, so a copy that is missing now or fails to change gets it in a later sync.
@@ -177,6 +275,7 @@ actor Blocker {
             guard original.occurrence != nil, original.calendarID == source.calendarID,
                   original.seriesID == source.seriesID, original.end > now() else { continue }
             state.links[index].copies[target]?.mode = mode
+            state.links[index].copies[target]?.detailsConfirmed = detailsConfirmed
         }
         var problems = followOriginals() + copySeries()
         do { try file.save(state) } catch { problems.append(message(error, target: target, title: source.title)) }
@@ -212,7 +311,8 @@ actor Blocker {
                     else { continue }
                     if linkIndex(for: event).flatMap({ state.links[$0].copies[id] }) == nil {
                         guard created < Self.batch else { hasMoreWork = true; break }
-                        if let problem = setMode(target.mode, target: id, source: event) {
+                        if let problem = setMode(target.mode, target: id, source: event,
+                                                     confirmed: target.detailsConfirmed == true) {
                             // The other occurrences would fail too. The next sync tries again.
                             problems.append(problem)
                             break
@@ -235,7 +335,7 @@ actor Blocker {
     private func ruleIndex(for event: EventSnapshot) -> Int? { rules.firstIndex { $0.covers(event) } }
 
     /// Returns a message when the change failed.
-    func setMode(_ requested: CopyMode, target: String, source: EventSnapshot) -> String? {
+    func setMode(_ requested: CopyMode, target: String, source: EventSnapshot, confirmed: Bool = false) -> String? {
         do {
             guard target != source.calendarID,
                   gateway.calendars().contains(where: { $0.id == target && $0.isWritable })
@@ -246,7 +346,8 @@ actor Blocker {
             let found = record.flatMap(findCopy)
             // Without this check, Off would forget a copy that still exists, and Busy would add a second one.
             if record != nil, found == nil { throw GatewayError.copyNotFound }
-            let mode = allowed(requested, in: target)
+            let mode = allowed(requested, in: target, confirmed: confirmed)
+            let detailsConfirmed = mode == .details && confirmed ? true : nil
 
             if mode == .off {
                 guard let index else { return nil }
@@ -262,6 +363,7 @@ actor Blocker {
             if var record, let index, let found {
                 let written = try gateway.update(localID: found.localID, in: target, to: content)
                 record.mode = mode
+                record.detailsConfirmed = detailsConfirmed
                 record.ref = EventRef(written)
                 record.written = content
                 record.corrections = 0
@@ -269,7 +371,8 @@ actor Blocker {
                 state.links[index].copies[target] = record
                 try file.save(state)
             } else {
-                try createCopy(mode, content, tag: tag, target: target, source: source)
+                try createCopy(CopyRecord(mode: mode, ref: EventRef(source), written: content, tag: tag,
+                                          detailsConfirmed: detailsConfirmed), target: target, source: source)
             }
             return nil
         } catch {
@@ -277,16 +380,16 @@ actor Blocker {
         }
     }
 
-    private func createCopy(_ mode: CopyMode, _ content: CopyContent, tag: String, target: String,
-                            source: EventSnapshot) throws {
-        let created = try gateway.create(content, in: target)
+    private func createCopy(_ new: CopyRecord, target: String, source: EventSnapshot) throws {
+        let created = try gateway.create(new.written, in: target)
+        var record = new
+        record.ref = EventRef(created)
         let before = state
         let index = linkIndex(for: source) ?? {
             state.links.append(CopyLink(source: EventRef(source)))
             return state.links.count - 1
         }()
-        state.links[index].copies[target] = CopyRecord(
-            mode: mode, ref: EventRef(created), written: content, tag: tag)
+        state.links[index].copies[target] = record
         do {
             try file.save(state)
         } catch {
@@ -393,7 +496,7 @@ actor Blocker {
             try gateway.delete(localID: copy.localID, in: target)
             return nil
         }
-        record.mode = allowed(record.mode, in: target)
+        record.mode = allowed(record.mode, in: target, confirmed: record.detailsConfirmed == true)
 
         let wanted = content(record.mode, source, tag: record.tag)
         let originalChanged = wanted != record.written
@@ -421,7 +524,8 @@ actor Blocker {
         for index in state.links.indices {
             for (target, original) in state.links[index].copies
             where original.written != original.written.redacted(tag: original.tag)
-                && allowed(.details, in: target) != .details && writable.contains(target) {
+                && allowed(.details, in: target, confirmed: original.detailsConfirmed == true) != .details
+                && writable.contains(target) {
                 var record = original
                 do {
                     guard let copy = findCopy(record) else {
@@ -488,8 +592,8 @@ actor Blocker {
     // MARK: Content
 
     /// The only place that decides if a calendar receives details.
-    private func allowed(_ mode: CopyMode, in target: String) -> CopyMode {
-        mode == .details && !state.detailsCalendarIDs.contains(target) ? .busy : mode
+    private func allowed(_ mode: CopyMode, in target: String, confirmed: Bool = false) -> CopyMode {
+        mode == .details && !confirmed && !state.detailsCalendarIDs.contains(target) ? .busy : mode
     }
 
     private func content(_ mode: CopyMode, _ source: EventSnapshot, tag: String) -> CopyContent {

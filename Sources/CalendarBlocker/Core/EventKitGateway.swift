@@ -78,6 +78,73 @@ final class EventKitGateway: CalendarGateway, @unchecked Sendable {
         return Self.snapshot(event)
     }
 
+    // MARK: Replies
+
+    /// EventKit has no public way to reply, so this uses the internal property that holds the reply of the user.
+    /// The checks turn the feature off if a macOS update removes the property.
+    private static let replyKey = "participationStatus"
+    private static let replyAllowedKey = "allowsParticipationStatusModifications"
+
+    func reply(_ reply: Reply, to event: EventSnapshot, wholeSeries: Bool) throws {
+        let target = try wholeSeries ? firstOccurrence(of: event) : occurrence(event)
+        guard Self.canReply(to: target) else { throw GatewayError.replyNotPossible }
+        let status = Self.status(of: reply).rawValue
+        target.setValue(status, forKey: Self.replyKey)
+        do {
+            try store.save(target, span: wholeSeries ? .futureEvents : .thisEvent, commit: true)
+        } catch {
+            target.reset()
+            throw error
+        }
+        guard target.value(forKey: Self.replyKey) as? Int == status else { throw GatewayError.replyNotSaved }
+    }
+
+    /// A lookup by ID returns the first occurrence of a series, so an occurrence needs a search by date.
+    private func occurrence(_ event: EventSnapshot) throws -> EKEvent {
+        guard let calendar = store.calendar(withIdentifier: event.calendarID) else { throw GatewayError.calendarUnavailable }
+        let ref = EventRef(event)
+        let found = store.events(matching: store.predicateForEvents(
+            withStart: event.start.addingTimeInterval(-60), end: event.end.addingTimeInterval(60), calendars: [calendar]))
+            .filter { ref.isExactly(Self.snapshot($0)) }
+        guard found.count == 1 else { throw GatewayError.replyNotPossible }
+        return found[0]
+    }
+
+    /// A change to "future events" from a later occurrence would split the series in two.
+    private func firstOccurrence(of event: EventSnapshot) throws -> EKEvent {
+        guard let first = store.event(withIdentifier: event.localID), first.hasRecurrenceRules, !first.isDetached,
+              first.calendar?.calendarIdentifier == event.calendarID, let date = event.occurrence,
+              first.occurrenceDate <= date, Self.snapshot(first).seriesID == event.seriesID
+        else { throw GatewayError.replyNotPossible }
+        return first
+    }
+
+    private static func isInvitation(_ event: EKEvent) -> Bool {
+        event.attendees?.contains(where: \.isCurrentUser) == true && event.organizer?.isCurrentUser != true
+    }
+
+    private static func canReply(to event: EKEvent) -> Bool {
+        guard isInvitation(event), event.calendar?.allowsContentModifications == true,
+              event.responds(to: NSSelectorFromString("setParticipationStatus:")),
+              event.responds(to: NSSelectorFromString(replyKey)),
+              event.responds(to: NSSelectorFromString(replyAllowedKey))
+        else { return false }
+        return event.value(forKey: replyAllowedKey) as? Bool == true
+    }
+
+    private static func reply(of event: EKEvent) -> Reply? {
+        let status = event.attendees?.first(where: \.isCurrentUser)?.participantStatus
+        return Reply.allCases.first { Self.status(of: $0) == status }
+    }
+
+    private static func status(of reply: Reply) -> EKParticipantStatus {
+        switch reply {
+        case .accepted: .accepted
+        case .tentative: .tentative
+        case .declined: .declined
+        }
+    }
+
     private static func snapshot(_ event: EKEvent) -> EventSnapshot {
         EventSnapshot(
             localID: event.eventIdentifier ?? "", externalID: event.calendarItemExternalIdentifier ?? "",
@@ -88,7 +155,8 @@ final class EventKitGateway: CalendarGateway, @unchecked Sendable {
                 $0.name ?? $0.url.absoluteString.replacingOccurrences(of: "mailto:", with: "")
             },
             isFree: event.availability == .free, isCancelled: event.status == .canceled,
-            isDeclined: event.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined } ?? false,
+            reply: reply(of: event), canReply: canReply(to: event),
+            isInvitation: isInvitation(event),
             occurrence: event.hasRecurrenceRules || event.isDetached ? event.occurrenceDate : nil)
     }
 }

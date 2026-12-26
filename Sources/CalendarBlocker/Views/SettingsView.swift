@@ -27,7 +27,7 @@ struct SettingsView: View {
             } header: {
                 Text("Calendars")
             } footer: {
-                Text("Turn on Details only for your own calendars. Other calendars can receive only Busy. The arrows change the order.")
+                Text("Personal calendars receive event details without a warning. For other calendars, the app asks each time. The arrows change the order.")
             }
         }
         .formStyle(.grouped)
@@ -42,7 +42,7 @@ struct SettingsView: View {
             Toggle("Show", isOn: Binding(
                 get: { !model.overview.hiddenCalendarIDs.contains(calendar.id) },
                 set: { model.setHidden(!$0, calendarID: calendar.id) }))
-            Toggle("Details", isOn: Binding(
+            Toggle("Personal", isOn: Binding(
                 get: { model.overview.detailsCalendarIDs.contains(calendar.id) },
                 set: { model.setDetailsAllowed($0, calendarID: calendar.id) }))
                 .disabled(!calendar.isWritable)

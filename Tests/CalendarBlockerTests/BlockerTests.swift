@@ -374,12 +374,56 @@ final class BlockerTests {
     }
 
     @Test func declinedEventIsHiddenOnlyWhenAskedAndWithoutCopies() async throws {
-        gateway.stored[0].isDeclined = true
+        gateway.stored[0].reply = .declined
         #expect(await blocker.overview(days: 2).items.count == 1)
         try await blocker.setHidesDeclined(true)
         #expect(await blocker.overview(days: 2).items.isEmpty)
         #expect(await blocker.setMode(.busy, target: "work1", source: gateway.stored[0]) == nil)
         #expect(await blocker.overview(days: 2).items.map(\.modes) == [["work1": .busy]])
         #expect(try StateFile(url: folder.appending(path: "state.json")).load().hidesDeclined == true)
+    }
+
+    @Test func replyChangesOnlyTheReplyAndReportsAFailure() async {
+        _ = await blocker.setMode(.busy, target: "work1", source: meeting)
+        let copy = gateway.only(in: "work1")
+        #expect(await blocker.reply(.declined, to: meeting, wholeSeries: false).isEmpty)
+        #expect(gateway.only(in: "work4")?.reply == .declined)
+        #expect(await blocker.reconcile().isEmpty)
+        #expect(gateway.only(in: "work1") == copy)
+        gateway.failsWrites = true
+        #expect(await blocker.reply(.accepted, to: meeting, wholeSeries: false).count == 1)
+        #expect(gateway.only(in: "work4")?.reply == .declined)
+    }
+
+    @Test func confirmedDetailsCoverOnlyThatCopy() async throws {
+        #expect(await blocker.setMode(.details, target: "work2", source: meeting) == nil)
+        #expect(gateway.only(in: "work2")?.title == "Busy")
+        #expect(await blocker.setMode(.details, target: "work2", source: meeting, confirmed: true) == nil)
+        gateway.edit("m") { $0.title = "New title" }
+        #expect(await blocker.reconcile().isEmpty)
+        #expect(gateway.only(in: "work2")?.title == "New title")
+
+        var other = meeting
+        other.localID = "o"
+        other.externalID = "ext-o"
+        gateway.stored.append(other)
+        try await blocker.savePreset(from: meeting)
+        #expect(await blocker.overview(days: 2).presets == ["work4": ["work2": .busy]])
+        #expect(await blocker.applyPreset(to: other).isEmpty)
+        #expect(gateway.stored.filter { $0.calendarID == "work2" }.map(\.title).sorted() == ["Busy", "New title"])
+    }
+
+    @Test func busyOrTheEndOfThePermissionAlsoEndsAConfirmation() async throws {
+        for step in 0...1 {
+            _ = await blocker.setMode(.details, target: "work2", source: meeting, confirmed: true)
+            #expect(gateway.only(in: "work2")?.title == "Secret merger")
+            if step == 0 {
+                _ = await blocker.setMode(.busy, target: "work2", source: meeting)
+            } else {
+                _ = try await blocker.setDetailsAllowed(false, calendarID: "work2")
+            }
+            _ = await blocker.reconcile()
+            #expect(gateway.only(in: "work2")?.title == "Busy")
+        }
     }
 }

@@ -4,6 +4,11 @@ enum CopyMode: String, Codable, CaseIterable, Sendable {
     case off, busy, details
 }
 
+/// The answer of the user to an invitation.
+enum Reply: CaseIterable, Sendable {
+    case accepted, tentative, declined
+}
+
 struct CalendarInfo: Identifiable, Equatable, Sendable {
     let id: String
     let title: String
@@ -29,8 +34,12 @@ struct EventSnapshot: Equatable, Sendable {
     var guests: [String] = []
     var isFree = false
     var isCancelled = false
-    /// The user declined the invitation.
-    var isDeclined = false
+    /// Nil when the user did not answer, or when the event is not an invitation.
+    var reply: Reply?
+    var canReply = false
+    /// Another person invited the user.
+    var isInvitation = false
+    var isDeclined: Bool { reply == .declined }
     /// The original date of this occurrence. Nil when the event does not repeat.
     var occurrence: Date?
 
@@ -42,7 +51,8 @@ struct EventSnapshot: Equatable, Sendable {
     init(localID: String, externalID: String, calendarID: String, title: String, start: Date, end: Date,
          isAllDay: Bool = false, location: String? = nil, notes: String? = nil, url: URL? = nil,
          timeZoneID: String? = nil, guests: [String] = [], isFree: Bool = false, isCancelled: Bool = false,
-         isDeclined: Bool = false, occurrence: Date? = nil) {
+         reply: Reply? = nil, canReply: Bool = false, isInvitation: Bool = false,
+         occurrence: Date? = nil) {
         self.localID = localID
         self.externalID = externalID
         self.calendarID = calendarID
@@ -57,10 +67,16 @@ struct EventSnapshot: Equatable, Sendable {
         self.guests = guests
         self.isFree = isFree
         self.isCancelled = isCancelled
-        self.isDeclined = isDeclined
+        self.reply = reply
+        self.canReply = canReply
+        self.isInvitation = isInvitation
         self.occurrence = occurrence
         seriesID = Self.seriesID(of: externalID)
     }
+
+    var inboxKey: String { seriesID.isEmpty ? localID : seriesID }
+    /// Also true for a copy that the app lost track of.
+    var isCopy: Bool { notes?.contains("Ref: cb-") == true }
 
     private static func seriesID(of externalID: String) -> String {
         externalID.replacing(/\/RID=.*$/, with: "").replacing(/_R\d{8}(T\d{6}Z?)?(?=@|$)/, with: "")
@@ -119,6 +135,8 @@ struct CopyRecord: Codable, Equatable, Sendable {
     var tag: String
     var corrections = 0
     var lastCorrection: Date?
+    /// The user confirmed the details for this copy, although the calendar is not personal.
+    var detailsConfirmed: Bool?
 }
 
 struct CopyLink: Codable, Equatable, Sendable {
@@ -132,6 +150,8 @@ struct CopyLink: Codable, Equatable, Sendable {
 struct SeriesRule: Codable, Equatable, Sendable {
     struct Target: Codable, Equatable, Sendable {
         var mode: CopyMode
+        /// The same as in `CopyRecord`, for every copy of the series.
+        var detailsConfirmed: Bool?
         /// The app handles each occurrence once, so it does not bring back a copy that the user turned off or deleted.
         var handled: [Date] = []
     }
@@ -151,6 +171,7 @@ struct AppState: Codable, Equatable, Sendable {
     var links: [CopyLink] = []
     /// Source calendar ID, then target calendar ID.
     var presets: [String: [String: CopyMode]] = [:]
+    /// The personal calendars. They receive details without a warning.
     var detailsCalendarIDs: Set<String> = []
     var hiddenCalendarIDs: Set<String> = []
     /// Names a calendar in a message after it disappears.
@@ -161,4 +182,10 @@ struct AppState: Codable, Equatable, Sendable {
     var series: [SeriesRule]?
     /// Optional, because older state files do not have it.
     var hidesDeclined: Bool?
+    /// When a sync last saw each event, by calendar ID and series ID. A calendar without an entry is new to the app.
+    /// Optional, because older state files do not have it.
+    var seenEvents: [String: [String: Date]]?
+    /// The series IDs of the events in the inbox, by calendar ID.
+    /// Optional, because older state files do not have it.
+    var inbox: [String: Set<String>]?
 }

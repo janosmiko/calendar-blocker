@@ -32,7 +32,7 @@ struct WeekView: View {
             .scrollPosition($position)
         }
         .frame(minWidth: 800, minHeight: 480)
-        .task { await model.showWeek(containing: .now) }
+        .task { await model.showWeek(containing: model.weekRequest ?? .now) }
         .onDisappear { model.closeWeek() }
     }
 
@@ -42,6 +42,7 @@ struct WeekView: View {
                 Text((first..<last).formatted(.interval.day().month(.wide).year())).font(.title2.bold())
             }
             Spacer()
+            InboxButton(model: model).labelStyle(.titleAndIcon)
             HighlightButton().labelStyle(.titleAndIcon)
             Button("Previous week", systemImage: "chevron.left") { Task { await model.moveWeek(by: -1) } }
                 .keyboardShortcut(.leftArrow, modifiers: .command)
