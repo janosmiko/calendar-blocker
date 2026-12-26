@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Calendar Blocker</string>
+<key>CFBundleDisplayName</key><string>Calendar Blocker</string>
+<key>CFBundleIdentifier</key><string>com.janosmiko.calendarblocker</string>
+<key>CFBundleExecutable</key><string>CalendarBlocker</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.1</string>
+<key>LSUIElement</key><true/>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSCalendarsFullAccessUsageDescription</key><string>Calendar Blocker lists your events and copies the ones you select to your other calendars.</string>
+</dict></plist>
