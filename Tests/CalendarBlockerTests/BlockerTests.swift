@@ -58,6 +58,33 @@ final class BlockerTests {
         #expect(gateway.only(in: "work4") == meeting)
     }
 
+    @Test func detailsKeepTheMeetLinkWithoutTheGoogleMarkers() async throws {
+        let marker = "-::~:~::~:~:~:~::~:~::-"
+        meeting.notes = """
+        Agenda
+
+        \(marker)
+        Join with Google Meet: https://meet.google.com/abc-defg-hij
+        Or dial: 123
+
+        Please do not edit this section.
+        \(marker)
+        """
+        gateway.stored = [meeting]
+        try await copyEverywhere()
+        let details = try #require(gateway.only(in: "personal1"))
+        #expect(details.notes?.hasPrefix("""
+        Agenda
+
+        Join with Google Meet: https://meet.google.com/abc-defg-hij
+        Or dial: 123
+
+        Guests: Ann, Bob
+
+        Ref: cb-
+        """) == true)
+    }
+
     @Test func detailsNeverReachACalendarWithoutThePermission() async throws {
         _ = await blocker.setMode(.details, target: "work1", source: meeting)
         #expect(gateway.only(in: "work1")?.title == "Busy")
@@ -175,18 +202,33 @@ final class BlockerTests {
         _ = await blocker.setMode(.busy, target: "work1", source: meeting)
         gateway.edit("copy1") { $0.title = "Lunch"; $0.start -= 600 }
         _ = await blocker.reconcile()
+        #expect(gateway.updates == 0)
+        gateway.clock += Blocker.correctionPause
+        _ = await blocker.reconcile()
         #expect(gateway.only(in: "work1")?.title == "Busy")
         #expect(gateway.only(in: "work1")?.start == meeting.start)
     }
 
+    @Test func meetBlockThatGoogleAddsCausesNoWrite() async throws {
+        try await copyEverywhere()
+        let copy = try #require(gateway.only(in: "personal1"))
+        let marker = "-::~:~::~:~:~:~::~:~::-"
+        gateway.edit(copy.localID) {
+            $0.notes! += "\n\n\(marker)\nJoin with Google Meet: https://meet.google.com/new-link\n\(marker)"
+        }
+        _ = await blocker.reconcile()
+        #expect(gateway.updates == 0)
+    }
+
     @Test func serverThatRewritesTextDoesNotCauseEndlessWrites() async throws {
         try await copyEverywhere()
-        for _ in 0..<20 {
+        for _ in 0..<48 {
             gateway.edit("copy1") { $0.notes = "rewritten by the server" }
             _ = await blocker.reconcile()
             _ = await blocker.reconcile()
+            gateway.clock += 3600
         }
-        #expect(gateway.updates == Blocker.correctionsPerDay)
+        #expect(gateway.updates == 2)
     }
 
     @Test func deletedCopyIsNotCreatedAgain() async throws {

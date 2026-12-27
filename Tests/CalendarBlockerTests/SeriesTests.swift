@@ -39,6 +39,14 @@ final class SeriesTests {
         }
     }
 
+    /// Stops after 20 batches, so that an error does not run forever.
+    private func finishBatches() async {
+        for _ in 0..<20 where await blocker.hasMoreWork {
+            gateway.clock += Blocker.batchPause
+            _ = await blocker.reconcile()
+        }
+    }
+
     @Test func copiesTheNext90DaysAsSingleEvents() async {
         #expect(await blocker.setSeriesMode(.busy, target: "work1", source: events[2]).isEmpty)
         #expect(copies().map(\.start) == events.prefix(13).map(\.start))
@@ -70,7 +78,7 @@ final class SeriesTests {
         _ = await blocker.setSeriesMode(.busy, target: "work1", source: events[0])
         _ = await blocker.setSeriesMode(.busy, target: "work2", source: events[0])
         #expect(await blocker.setSeriesMode(.off, target: "work1", source: events[5]).isEmpty)
-        await sync(for: 0)
+        await finishBatches()
         #expect(copies().isEmpty)
         #expect(copies("work2").count == 13)
         #expect(copies("work4") == events)
@@ -81,6 +89,7 @@ final class SeriesTests {
         #expect(copies("personal1").allSatisfy { $0.title == "Busy" })
         _ = try await blocker.setDetailsAllowed(true, calendarID: "personal1")
         _ = await blocker.setSeriesMode(.details, target: "personal1", source: events[0])
+        await finishBatches()
         #expect(copies("personal1").count == 13)
         #expect(copies("personal1").allSatisfy { $0.title == "Weekly" })
         _ = try await blocker.setDetailsAllowed(false, calendarID: "personal1")
@@ -129,8 +138,39 @@ final class SeriesTests {
         gateway.stored = daily
         _ = await blocker.setSeriesMode(.busy, target: "work1", source: daily[0])
         #expect(copies().count == Blocker.batch)
-        while await blocker.hasMoreWork { _ = await blocker.reconcile() }
+        _ = await blocker.reconcile()
+        #expect(copies().count == Blocker.batch)
+        await finishBatches()
         #expect(copies().map(\.start) == daily.prefix(90).map(\.start))
+    }
+
+    @Test func changesAndDeletionsAlsoWaitForTheNextBatch() async throws {
+        let daily = Self.series(from: gateway.clock + 3600, every: 86_400, count: 60)
+        gateway.stored = daily
+        _ = try await blocker.setDetailsAllowed(true, calendarID: "work1")
+        _ = await blocker.setSeriesMode(.details, target: "work1", source: daily[0])
+        await finishBatches()
+
+        gateway.clock += Blocker.batchPause
+        for index in gateway.stored.indices where gateway.stored[index].calendarID == "work4" {
+            gateway.stored[index].title = "Renamed"
+        }
+        _ = await blocker.reconcile()
+        #expect(copies().count { $0.title == "Renamed" } == Blocker.batch)
+        await finishBatches()
+        #expect(copies().allSatisfy { $0.title == "Renamed" })
+
+        gateway.clock += Blocker.batchPause
+        _ = try await blocker.setDetailsAllowed(false, calendarID: "work1")
+        #expect(copies().count { $0.title == "Busy" } == Blocker.batch)
+        await finishBatches()
+        #expect(copies().allSatisfy { $0.title == "Busy" && $0.notes?.contains("secret") == false })
+
+        gateway.clock += Blocker.batchPause
+        _ = await blocker.setSeriesMode(.off, target: "work1", source: daily[0])
+        #expect(copies().count == 60 - Blocker.batch)
+        await finishBatches()
+        #expect(copies().isEmpty)
     }
 
     @Test func failedWritesGiveOneMessageAndAreRetried() async {
@@ -189,7 +229,7 @@ final class SeriesTests {
         _ = await blocker.setSeriesMode(.off, target: "work1", source: events[0])
         #expect(await blocker.overview(days: 30).items.allSatisfy { $0.modes.isEmpty })
         gateway.stored.append(hidden)
-        await sync(for: 0)
+        await finishBatches()
         #expect(copies().isEmpty)
         #expect(copies("work4") == events)
     }
@@ -203,6 +243,7 @@ final class SeriesTests {
         }
         let moved = gateway.stored.first { $0.calendarID == "work4" }!
         _ = await blocker.setSeriesMode(.off, target: "work1", source: moved)
+        await finishBatches()
         #expect(copies().isEmpty)
     }
 
@@ -215,6 +256,7 @@ final class SeriesTests {
         // Without originals, only the check for the permission can hide the details.
         gateway.stored.removeAll { $0.calendarID == "work4" }
         _ = try await blocker.setDetailsAllowed(false, calendarID: "personal1")
+        await finishBatches()
         #expect(copies("personal1").count == 13)
         #expect(copies("personal1").allSatisfy { $0.title == "Busy" && $0.notes?.contains("secret") == false })
     }

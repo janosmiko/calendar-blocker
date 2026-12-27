@@ -33,6 +33,8 @@ make reinstall
 - For a calendar that is not personal, the app shows a warning each time you select Details. Your confirmation covers only that event or series.
 - A preset copies only Busy to a calendar that is not personal.
 - When you turn off "Personal" for a calendar, the app changes its Details copies from the past year to Busy.
+- The app makes at most 20 automatic changes per minute, because Google refuses faster ones. A daily series in four calendars takes about 18 minutes.
+- When a copy changes in its calendar, the app corrects it at most once per day, and not in the first hour after it wrote the copy.
 - When an original disappears, the app deletes its copies after 10 minutes.
 - When you delete a copy by hand, the app does not create it again.
 - For a repeating event, select "This event" or "All events". With "All events", the app copies the next 90 days and adds later occurrences while it runs.

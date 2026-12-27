@@ -133,8 +133,9 @@ struct CopyRecord: Codable, Equatable, Sendable {
     var written: CopyContent
     /// A random code in the notes of the copy. It proves that the app made the event.
     var tag: String
-    var corrections = 0
     var lastCorrection: Date?
+    /// Optional, because older state files do not have it.
+    var lastWrite: Date?
     /// The user confirmed the details for this copy, although the calendar is not personal.
     var detailsConfirmed: Bool?
 }

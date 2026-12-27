@@ -29,14 +29,16 @@ struct Overview: Equatable, Sendable {
 actor Blocker {
     /// An account that syncs again drops its events for a while, so a missing event is not a deleted event yet.
     static let grace: TimeInterval = 10 * 60
-    /// Some servers rewrite event text. Without a limit, the app and the server would overwrite each other forever.
-    static let correctionsPerDay = 3
+    /// Some servers rewrite event text. Without these pauses, the app and the server would overwrite each other forever.
+    static let correctionPause: TimeInterval = 60 * 60
+    static let pauseBetweenCorrections: TimeInterval = 24 * 60 * 60
     /// After a longer pause the Mac slept, and its accounts need time to load again.
     static let longestPause: TimeInterval = 7 * 60
     /// Copies of a series exist this far ahead. Every sync extends them.
     static let seriesDays = 90
-    /// A daily series needs hundreds of writes. Batches let the app show progress and answer clicks.
-    static let batch = 40
+    /// A daily series needs hundreds of writes, and Google refuses writes that arrive too fast.
+    static let batch = 20
+    static let batchPause: TimeInterval = 60
     private static let day: TimeInterval = 24 * 60 * 60
 
     private let gateway: any CalendarGateway
@@ -46,8 +48,10 @@ actor Blocker {
     /// When a sync first missed an event. Keyed by link ID or copy tag. In memory only, so a restart starts again.
     private var missing: [String: Date] = [:]
     private var lastSync = Date.distantPast
-    /// True when a series still needs copies after a full batch.
+    /// True when changes wait for the next batch.
     private(set) var hasMoreWork = false
+    private var batchStart = Date.distantPast
+    private var writes = 0
     private var rules: [SeriesRule] {
         get { state.series ?? [] }
         set { state.series = newValue }
@@ -282,13 +286,27 @@ actor Blocker {
         return problems
     }
 
+    /// Changes that a click makes to one event do not ask, but they count.
+    private func canWrite() -> Bool {
+        if abs(now().timeIntervalSince(batchStart)) >= Self.batchPause { writes = 0 }
+        if writes >= Self.batch { hasMoreWork = true }
+        return writes < Self.batch
+    }
+
+    /// Failed writes do not count, because they never reach the server and would block the others.
+    private func countWrite() {
+        if abs(now().timeIntervalSince(batchStart)) >= Self.batchPause {
+            batchStart = now()
+            writes = 0
+        }
+        writes += 1
+    }
+
     /// Creates the copies that the series rules still need, up to one batch.
     private func copySeries() -> [String] {
-        hasMoreWork = false
         let calendars = gateway.calendars()
         let writable = Set(calendars.filter(\.isWritable).map(\.id))
         var problems: [String] = []
-        var created = 0
         var cache: [String: [EventSnapshot]] = [:]
         rules.removeAll { $0.lastSeen < now().addingTimeInterval(-400 * Self.day) }
 
@@ -310,14 +328,13 @@ actor Blocker {
                           !target.handled.contains(where: { abs($0.timeIntervalSince(date)) < Self.day / 2 })
                     else { continue }
                     if linkIndex(for: event).flatMap({ state.links[$0].copies[id] }) == nil {
-                        guard created < Self.batch else { hasMoreWork = true; break }
+                        guard canWrite() else { break }
                         if let problem = setMode(target.mode, target: id, source: event,
                                                      confirmed: target.detailsConfirmed == true) {
                             // The other occurrences would fail too. The next sync tries again.
                             problems.append(problem)
                             break
                         }
-                        created += 1
                     }
                     target.handled.append(date)
                 }
@@ -351,7 +368,10 @@ actor Blocker {
 
             if mode == .off {
                 guard let index else { return nil }
-                if let found { try gateway.delete(localID: found.localID, in: target) }
+                if let found {
+                    try gateway.delete(localID: found.localID, in: target)
+                    countWrite()
+                }
                 state.links[index].copies[target] = nil
                 if state.links[index].copies.isEmpty { state.links.remove(at: index) }
                 try file.save(state)
@@ -362,11 +382,12 @@ actor Blocker {
             let content = content(mode, source, tag: tag)
             if var record, let index, let found {
                 let written = try gateway.update(localID: found.localID, in: target, to: content)
+                countWrite()
                 record.mode = mode
                 record.detailsConfirmed = detailsConfirmed
                 record.ref = EventRef(written)
                 record.written = content
-                record.corrections = 0
+                record.lastWrite = now()
                 state.links[index].source = EventRef(source)
                 state.links[index].copies[target] = record
                 try file.save(state)
@@ -382,7 +403,9 @@ actor Blocker {
 
     private func createCopy(_ new: CopyRecord, target: String, source: EventSnapshot) throws {
         let created = try gateway.create(new.written, in: target)
+        countWrite()
         var record = new
+        record.lastWrite = now()
         record.ref = EventRef(created)
         let before = state
         let index = linkIndex(for: source) ?? {
@@ -418,6 +441,7 @@ actor Blocker {
     private func followOriginals() -> [String] {
         if now().timeIntervalSince(lastSync) > Self.longestPause { missing = [:] }
         lastSync = now()
+        hasMoreWork = false
         let calendars = gateway.calendars()
         let present = Set(calendars.map(\.id))
         let writable = Set(calendars.filter(\.isWritable).map(\.id))
@@ -454,7 +478,9 @@ actor Blocker {
                         if isGone(record.tag) { link.copies[target] = nil }
                         continue
                     }
+                    guard canWrite() else { continue }
                     try gateway.delete(localID: copy.localID, in: target)
+                    countWrite()
                     link.copies[target] = nil
                     allowNewCopy(of: link.source, in: target)
                 } catch {
@@ -493,7 +519,9 @@ actor Blocker {
         missing[record.tag] = nil
         record.ref = EventRef(copy)
         if record.mode == .off {
+            guard canWrite() else { return record }
             try gateway.delete(localID: copy.localID, in: target)
+            countWrite()
             return nil
         }
         record.mode = allowed(record.mode, in: target, confirmed: record.detailsConfirmed == true)
@@ -504,17 +532,18 @@ actor Blocker {
             record.written = wanted
             return record
         }
-        if originalChanged || now().timeIntervalSince(record.lastCorrection ?? .distantPast) >= Self.day {
-            record.corrections = 0
-        }
-        guard originalChanged || record.corrections < Self.correctionsPerDay else { return record }
+        guard originalChanged || canCorrect(record), canWrite() else { return record }
         record.ref = EventRef(try gateway.update(localID: copy.localID, in: target, to: wanted))
+        countWrite()
         record.written = wanted
-        if !originalChanged {
-            record.corrections += 1
-            record.lastCorrection = now()
-        }
+        record.lastWrite = now()
+        if !originalChanged { record.lastCorrection = now() }
         return record
+    }
+
+    private func canCorrect(_ record: CopyRecord) -> Bool {
+        now().timeIntervalSince(record.lastWrite ?? .distantPast) >= Self.correctionPause
+            && now().timeIntervalSince(record.lastCorrection ?? .distantPast) >= Self.pauseBetweenCorrections
     }
 
     /// Also covers past events and events whose original is missing. A failed change stays Details, so the next sync retries.
@@ -532,8 +561,11 @@ actor Blocker {
                         if isGone(record.tag) { state.links[index].copies[target] = nil; continue }
                         throw GatewayError.copyNotFound
                     }
+                    guard canWrite() else { continue }
                     let content = record.written.redacted(tag: record.tag)
                     record.ref = EventRef(try gateway.update(localID: copy.localID, in: target, to: content))
+                    countWrite()
+                    record.lastWrite = now()
                     record.written = content
                     if record.mode == .details { record.mode = .busy }
                     state.links[index].copies[target] = record

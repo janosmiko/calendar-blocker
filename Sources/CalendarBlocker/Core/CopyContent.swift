@@ -24,17 +24,28 @@ struct CopyContent: Codable, Equatable, Sendable {
     static func details(_ source: EventSnapshot, tag: String) -> CopyContent {
         // EventKit does not promise an order, and a new order would cause a write on every sync.
         let guests = source.guests.isEmpty ? nil : "Guests: " + source.guests.sorted().joined(separator: ", ")
-        let notes = [source.notes, guests, tag].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: "\n\n")
+        let notes = [source.notes.map(withoutMeetMarkers), guests, tag].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: "\n\n")
         return CopyContent(title: source.title, start: source.start, end: source.end, isAllDay: source.isAllDay,
                            timeZoneID: source.timeZoneID, location: source.location,
                            notes: notes, url: source.url, isFree: source.isFree)
+    }
+
+    /// Google gives an event with these markers a new Meet link and sends an email about it.
+    static func withoutMeetMarkers(_ notes: String) -> String {
+        notes.replacing(/\s*(Please do not edit this section\.\s*)?-::~[~:]*::-\s*/, with: "\n\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Google adds this block to a copy that has a Meet link of its own, and adds it again after every write.
+    private static func withoutMeetBlock(_ notes: String) -> String {
+        notes.replacing(/-::~[~:]*::-.*?-::~[~:]*::-/.dotMatchesNewlines(), with: "")
     }
 
     func matches(_ event: EventSnapshot, calendar: Calendar = .current) -> Bool {
         isAllDay == event.isAllDay && sameTime(as: event, calendar)
             && Self.squash(title) == Self.squash(event.title)
             && Self.squash(location) == Self.squash(event.location)
-            && Self.squash(notes) == Self.squash(event.notes)
+            && Self.squash(notes) == Self.squash(event.notes.map(Self.withoutMeetBlock))
             && url == event.url
     }
 

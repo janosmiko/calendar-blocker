@@ -80,10 +80,10 @@ final class AppModel {
     }
 
     /// One change in an account sends many notifications, so the app waits for the last one.
-    private func scheduleSync() {
+    private func scheduleSync(after seconds: TimeInterval = 2) {
         pendingSync?.cancel()
         pendingSync = Task {
-            try? await Task.sleep(for: .seconds(2))
+            try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
             await sync()
         }
@@ -91,16 +91,16 @@ final class AppModel {
 
     func sync() async {
         guard let blocker else { return }
-        repeat {
-            syncProblems = await blocker.reconcile()
-            await reload()
-        } while await blocker.hasMoreWork
+        syncProblems = await blocker.reconcile()
+        await reload()
         let invitations = await blocker.newEvents(openID: openInboxID).filter(\.isInvitation)
         inbox = await blocker.inbox(openID: openInboxID)
         do { try await notifier?.send(invitations, in: overview) } catch {
             // The user can turn notifications off in System Settings, so this is not a problem to show.
             Logger().info("No reminder: \(error.localizedDescription)")
         }
+        // Last, because this can cancel the task that runs this sync.
+        if await blocker.hasMoreWork { scheduleSync(after: Blocker.batchPause) }
     }
 
     func openInInbox(_ id: String?) {
@@ -217,7 +217,7 @@ final class AppModel {
         guard let blocker else { return }
         do { actionProblems = try await action(blocker) } catch { actionProblems = [error.localizedDescription] }
         await reload()
-        if await blocker.hasMoreWork { await sync() }
+        if await blocker.hasMoreWork { scheduleSync(after: Blocker.batchPause) }
     }
 
     private func reload() async {
