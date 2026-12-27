@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help build test app install reinstall cert
+.PHONY: help build test app icon install reinstall cert
 
 NAME := Calendar Blocker.app
 APP := $(HOME)/Applications/$(NAME)
@@ -19,9 +19,15 @@ test: ## Run the tests
 app: ## Build the unsigned app bundle in .build
 	swift build -c release
 	rm -rf "$(BUNDLE)"
-	mkdir -p "$(BUNDLE)/Contents/MacOS"
+	mkdir -p "$(BUNDLE)/Contents/MacOS" "$(BUNDLE)/Contents/Resources"
 	cp "$$(swift build -c release --show-bin-path)/CalendarBlocker" "$(BUNDLE)/Contents/MacOS/CalendarBlocker"
 	cp Support/Info.plist "$(BUNDLE)/Contents/Info.plist"
+	cp Support/AppIcon.icns "$(BUNDLE)/Contents/Resources/AppIcon.icns"
+
+icon: ## Draw Support/AppIcon.icns again from Support/icon.swift
+	swiftc Support/icon.swift -o .build/icon
+	.build/icon .build/AppIcon.iconset
+	iconutil -c icns .build/AppIcon.iconset -o Support/AppIcon.icns
 
 install: app ## Build, sign and install Calendar Blocker.app to ~/Applications
 	@# Without a fixed identity, macOS asks for calendar access again after every build.
