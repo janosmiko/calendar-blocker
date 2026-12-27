@@ -20,8 +20,8 @@ make reinstall
 1. Select an event and set a mode for each target calendar.
 2. In Settings, turn on "Personal" for the calendars that receive event details without a warning.
 3. Click "Save as preset" to use the same modes for other events from that calendar.
-4. Click the calendar button to see the whole week. The icons on an event show where its copies are.
-5. Click the highlight button to mark events that miss copies. A solid border means no copies, and a dashed border means that some are missing.
+4. Click the calendar button to see the whole week. Scroll to the sides to move by days. Pinch, or hold ⌘ and scroll, to zoom the hours. The week stops at the start of a day and an hour. The icons on an event show where its copies are.
+5. Click the highlight button to mark events that miss copies. "Not blocked" means no copies, and "Partly blocked" means that some are missing.
 6. For an invitation, click Accept, Maybe, or Decline. The organizer can see your reply.
 7. Open the Inbox in the menu bar or in the week window to see the new events that have no copy. Block an event, or click "Ignore" to remove it from the list.
 8. In Settings, change the order of the calendars, hide calendars or declined events, or change which ones are personal.
@@ -44,4 +44,5 @@ make reinstall
 - When a new invitation arrives, a notification reminds you to block it. "Apply preset" blocks it at once, and for a repeating event it blocks the whole series.
 - The inbox shows a repeating event once, and "All events" is the default there. The menu bar icon shows the number of events in the inbox.
 - The inbox and the reminders skip all-day events, declined events, hidden calendars, and events that were there when the app first saw the calendar.
+- In Settings, the "Tokyo Night" theme follows the light and dark mode of macOS, and "Tokyo Night Storm" is always dark. Calendars keep their own colors in every theme.
 - The app keeps its data in `~/Library/Application Support/CalendarBlocker/state.json`. Without this file, copies stop following their originals.

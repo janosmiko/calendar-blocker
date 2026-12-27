@@ -2,19 +2,23 @@ import SwiftUI
 
 struct PopoverView: View {
     let model: AppModel
-    @Environment(\.openWindow) private var openWindow
     @State private var showsSettings = false
     @State var showsInbox = false
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            weekButton
+            WeekButton().disabled(model.phase != .ready)
             Divider()
             ProblemsView(problems: model.problems)
-            content.frame(maxWidth: .infinity, maxHeight: .infinity)
+            ZStack { content }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .animation(Motion.quick, value: showsInbox)
+                .animation(Motion.quick, value: showsSettings)
         }
         .frame(width: 440, height: 560)
+        .themed()
     }
 
     private var header: some View {
@@ -37,29 +41,16 @@ struct PopoverView: View {
     private var inboxButton: some View {
         Toggle(isOn: $showsInbox) {
             HStack(spacing: 4) {
-                Image(systemName: "tray")
-                if model.inboxCount > 0 { Text(model.inboxCount, format: .number) }
+                Image(systemName: showsInbox ? "tray.fill" : "tray")
+                if model.inboxCount > 0 { Text(model.inboxCount, format: .number).contentTransition(.numericText(value: Double(model.inboxCount))) }
             }
+            .animation(reducesMotion ? nil : Motion.quick, value: model.inboxCount)
         }
         .toggleStyle(.button)
         .help("Show new events that have no copy")
         .accessibilityLabel(model.inboxTitle)
         .disabled(model.phase != .ready)
         .onChange(of: showsInbox) { model.openInInbox(nil) }
-    }
-
-    private var weekButton: some View {
-        Button {
-            openWindow(id: "week")
-            // A menu bar app is not active, so its window would open behind the others.
-            NSApplication.shared.activate()
-        } label: {
-            Label("Show calendar week", systemImage: "calendar").frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
-        .disabled(model.phase != .ready)
-        .padding([.horizontal, .bottom], 12)
     }
 
     @ViewBuilder private var content: some View {

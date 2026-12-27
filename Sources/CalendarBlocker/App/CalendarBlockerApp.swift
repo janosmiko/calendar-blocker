@@ -23,6 +23,7 @@ struct CalendarBlockerApp: App {
         Window("Calendar Blocker", id: "week") {
             WeekView(model: model)
         }
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1100, height: 760)
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)

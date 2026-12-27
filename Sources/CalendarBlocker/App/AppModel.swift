@@ -23,8 +23,10 @@ final class AppModel {
     /// The open event in the inbox. It stays there until the user closes it, so that it can get more than one copy.
     private(set) var openInboxID: String?
     private(set) var days = 14
-    /// The first day of the week in the week window. Nil while the window is closed.
-    private(set) var weekStart: Date?
+    /// The first of the seven days in the week window. Nil while the window is closed.
+    private(set) var firstDay: Date?
+    /// Days that are loaded before and after the first day, so that a scroll does not show empty days.
+    static let loadedDays = 14
     private(set) var weekItems: [EventItem] = []
     /// Changes when a click on a reminder must open the week window.
     private(set) var weekRequest: Date?
@@ -34,6 +36,7 @@ final class AppModel {
     @ObservationIgnored private var notifier: InvitationNotifier?
     /// A click on a reminder can start the app, and then it arrives before the calendars are ready.
     @ObservationIgnored private var earlyAction: InvitationNotifier.Action?
+    @ObservationIgnored private var loadedDay: Date?
     @ObservationIgnored private var pendingSync: Task<Void, Never>?
 
     init() {}
@@ -147,18 +150,28 @@ final class AppModel {
     }
 
     func showWeek(containing date: Date) async {
-        weekStart = Calendar.current.dateInterval(of: .weekOfYear, for: date)?.start
+        firstDay = Calendar.current.dateInterval(of: .weekOfYear, for: date)?.start
         await reload()
     }
 
     func moveWeek(by weeks: Int) async {
-        guard let weekStart, let date = Calendar.current.date(byAdding: .weekOfYear, value: weeks, to: weekStart) else { return }
-        await showWeek(containing: date)
+        guard let firstDay, let date = Calendar.current.date(byAdding: .day, value: 7 * weeks, to: firstDay) else { return }
+        self.firstDay = date
+        await reload()
+    }
+
+    /// The user scrolled to this day.
+    func scrolled(to day: Date) async {
+        guard firstDay != nil else { return }
+        firstDay = day
+        let distance = loadedDay.flatMap { Calendar.current.dateComponents([.day], from: $0, to: day).day } ?? .max
+        if distance.magnitude >= Self.loadedDays / 2 { await reloadWeek() }
     }
 
     func closeWeek() {
         weekRequest = nil
-        weekStart = nil
+        firstDay = nil
+        loadedDay = nil
         weekItems = []
     }
 
@@ -211,9 +224,16 @@ final class AppModel {
         guard let blocker else { return }
         overview = await blocker.overview(days: days)
         inbox = await blocker.inbox(openID: openInboxID)
-        guard let start = weekStart, let end = Calendar.current.date(byAdding: .day, value: 7, to: start) else { return }
+        await reloadWeek()
+    }
+
+    private func reloadWeek() async {
+        guard let blocker, let day = firstDay,
+              let start = Calendar.current.date(byAdding: .day, value: -Self.loadedDays, to: day),
+              let end = Calendar.current.date(byAdding: .day, value: 7 + Self.loadedDays, to: day) else { return }
+        loadedDay = day
         let items = await blocker.items(from: start, to: end)
-        // A fast second click can select another week while this one loads.
-        if weekStart == start { weekItems = items }
+        // A fast second click can select other days while these load.
+        if loadedDay == day { weekItems = items }
     }
 }

@@ -14,6 +14,7 @@ struct InboxButton: View {
                     EventListView(model: model, isInbox: true)
                 }
                 .frame(width: 440, height: 480)
+                .themed()
                 .onDisappear { model.openInInbox(nil) }
             }
     }

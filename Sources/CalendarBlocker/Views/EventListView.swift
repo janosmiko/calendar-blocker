@@ -4,6 +4,7 @@ struct EventListView: View {
     let model: AppModel
     var isInbox = false
     @State private var expandedID: String?
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     private var items: [EventItem] { isInbox ? model.inbox : model.overview.items }
     private var openID: String? { isInbox ? model.openInboxID : expandedID }
@@ -29,6 +30,7 @@ struct EventListView: View {
                             let id = openID == item.id ? nil : item.id
                             if isInbox { model.openInInbox(id) } else { expandedID = id }
                         }
+                        .transition(isInbox ? Motion.move(.trailing, reduced: reducesMotion) : .opacity)
                     }
                 }
                 if items.isEmpty {
@@ -37,6 +39,8 @@ struct EventListView: View {
                 if !isInbox, model.days < 365 { Button("Show more days", action: model.showMoreDays).padding(.top, 8) }
             }
             .padding(12)
+            .animation(reducesMotion ? nil : Motion.quick, value: openID)
+            .animation(reducesMotion ? nil : Motion.quick, value: items.map(\.id))
         }
     }
 }

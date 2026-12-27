@@ -1,37 +1,29 @@
 import SwiftUI
 
 struct WeekView: View {
-    static let hourHeight: CGFloat = 48
-    static let gutter: CGFloat = 52
-
     let model: AppModel
     @AppStorage(Highlight.key) private var highlights = false
-    @State private var position = ScrollPosition(y: 7 * hourHeight)
 
     private var days: [Date] {
-        guard let start = model.weekStart else { return [] }
+        guard let start = model.firstDay else { return [] }
         return (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: start) }
     }
 
     var body: some View {
-        let layouts = days.map { (day: $0, layout: DayLayout(day: $0, items: model.weekItems)) }
         VStack(spacing: 0) {
             toolbar
             legend
             ProblemsView(problems: model.problems)
             Divider()
-            ScrollView {
-                LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
-                    Section {
-                        grid(layouts.map(\.layout))
-                    } header: {
-                        header(layouts)
-                    }
+            GeometryReader { proxy in
+                if model.firstDay != nil {
+                    TimelineView(.everyMinute) { WeekDays(model: model, now: $0.date, width: proxy.size.width) }
                 }
             }
-            .scrollPosition($position)
         }
         .frame(minWidth: 800, minHeight: 480)
+        .ignoresSafeArea(edges: .top)
+        .themed()
         .task { await model.showWeek(containing: model.weekRequest ?? .now) }
         .onDisappear { model.closeWeek() }
     }
@@ -44,16 +36,28 @@ struct WeekView: View {
             Spacer()
             InboxButton(model: model).labelStyle(.titleAndIcon)
             HighlightButton().labelStyle(.titleAndIcon)
-            Button("Previous week", systemImage: "chevron.left") { Task { await model.moveWeek(by: -1) } }
+            Button("Previous week", systemImage: "chevron.left") { move(by: -1) }
                 .keyboardShortcut(.leftArrow, modifiers: .command)
-            Button("Today") { Task { await model.showWeek(containing: .now) } }
+            Button("Today") { showToday() }
                 .labelStyle(.titleOnly)
                 .keyboardShortcut("t", modifiers: .command)
-            Button("Next week", systemImage: "chevron.right") { Task { await model.moveWeek(by: 1) } }
+            Button("Next week", systemImage: "chevron.right") { move(by: 1) }
                 .keyboardShortcut(.rightArrow, modifiers: .command)
         }
         .labelStyle(.iconOnly)
-        .padding([.horizontal, .top], 12)
+        .padding(.top, 4)
+        .padding(.trailing, 12)
+        // The close, minimize and zoom buttons are here.
+        .padding(.leading, 80)
+        .background { Color.clear.contentShape(.rect).gesture(WindowDragGesture()) }
+    }
+
+    private func move(by weeks: Int) {
+        Task { await model.moveWeek(by: weeks) }
+    }
+
+    private func showToday() {
+        Task { await model.showWeek(containing: .now) }
     }
 
     private var legend: some View {
@@ -68,7 +72,7 @@ struct WeekView: View {
                 Label("Details copy", systemImage: CopyMode.details.symbol).foregroundStyle(.secondary)
                 if highlights {
                     ForEach(Highlight.allCases, id: \.self) {
-                        Label($0.title, systemImage: $0.symbol).foregroundStyle(.red)
+                        Label($0.title, systemImage: $0.symbol).foregroundStyle(.primary)
                     }
                 }
             }
@@ -76,49 +80,5 @@ struct WeekView: View {
             .padding(12)
         }
         .scrollIndicators(.never)
-    }
-
-    private func header(_ layouts: [(day: Date, layout: DayLayout)]) -> some View {
-        HStack(alignment: .top, spacing: 0) {
-            Color.clear.frame(width: Self.gutter, height: 1)
-            ForEach(layouts, id: \.day) { day, layout in
-                VStack(spacing: 2) {
-                    Text(day, format: .dateTime.weekday(.abbreviated).day())
-                        .font(.headline)
-                        .foregroundStyle(Calendar.current.isDateInToday(day) ? Color.accentColor : .primary)
-                        .accessibilityAddTraits(.isHeader)
-                    ForEach(layout.allDay) { WeekEventView(model: model, item: $0, height: 20).frame(height: 20) }
-                }
-                .padding(.horizontal, 2)
-                .frame(maxWidth: .infinity)
-            }
-        }
-        .padding(.vertical, 6)
-        .background(.background)
-        .overlay(alignment: .bottom) { Divider() }
-    }
-
-    private func grid(_ layouts: [DayLayout]) -> some View {
-        ZStack(alignment: .topLeading) {
-            VStack(spacing: 0) {
-                ForEach(0..<24, id: \.self) { hour in
-                    HStack(alignment: .top, spacing: 4) {
-                        Text("\(hour):00")
-                            .font(.caption)
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                            .frame(width: Self.gutter - 4, alignment: .trailing)
-                        VStack { Divider() }
-                    }
-                    .frame(height: Self.hourHeight, alignment: .top)
-                }
-            }
-            .accessibilityHidden(true)
-            HStack(spacing: 0) {
-                ForEach(layouts.indices, id: \.self) { WeekDayColumn(model: model, blocks: layouts[$0].blocks) }
-            }
-            .padding(.leading, Self.gutter)
-        }
-        .frame(height: 24 * Self.hourHeight)
     }
 }

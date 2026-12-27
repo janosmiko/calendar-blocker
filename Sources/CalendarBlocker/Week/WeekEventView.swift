@@ -1,13 +1,10 @@
 import SwiftUI
 
-extension CopyMode {
-    var symbol: String { self == .details ? "doc.text.fill" : "lock.fill" }
-}
-
 struct WeekEventView: View {
     let model: AppModel
     let item: EventItem
     let height: CGFloat
+    let isPast: Bool
     @State private var isOpen = false
     @AppStorage(Highlight.key) private var highlights = false
 
@@ -15,13 +12,10 @@ struct WeekEventView: View {
     private var highlight: Highlight? { highlights ? Highlight(item, in: model.overview) : nil }
     private var source: CalendarInfo? { model.overview.calendars.first { $0.id == event.calendarID } }
     private var color: Color { source?.color ?? .gray }
-    /// Hidden calendars stay in the list, because a copy in a hidden calendar still exists.
-    private var copies: [(calendar: CalendarInfo, mode: CopyMode)] {
-        model.overview.calendars.compactMap { calendar in item.modes[calendar.id].map { (calendar, $0) } }
-    }
+    private var copies: [(calendar: CalendarInfo, mode: CopyMode)] { model.overview.copies(of: item) }
 
     private var summary: String {
-        let places = copies.map { "\($0.mode == .details ? "Details" : "Busy") in \($0.calendar.title)" }
+        let places = copies.places
         return ([event.titleText, event.timeText, source?.title ?? ""] + (places.isEmpty ? ["Not copied"] : places)
             + (highlight == .someMissing ? [Highlight.someMissing.title] : []))
             .joined(separator: ", ")
@@ -54,6 +48,9 @@ struct WeekEventView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(color.opacity(0.18))
         .overlay(alignment: .leading) { color.frame(width: 3) }
+        .opacity(isPast ? 0.6 : 1)
+        // Hides the hour lines behind the text.
+        .background(.background)
         .clipShape(.rect(cornerRadius: 4))
         .highlightBorder(highlight, cornerRadius: 4)
         .contentShape(.rect)
@@ -62,9 +59,7 @@ struct WeekEventView: View {
     private var markers: some View {
         HStack(spacing: 3) {
             if let highlight { HighlightMark(highlight: highlight) }
-            ForEach(copies, id: \.calendar.id) { copy in
-                Image(systemName: copy.mode.symbol).foregroundStyle(copy.calendar.color)
-            }
+            CopyIcons(copies: copies)
         }
         .imageScale(.small)
         .layoutPriority(1)
@@ -85,5 +80,6 @@ struct WeekEventView: View {
         }
         .padding()
         .frame(width: 420)
+        .themed()
     }
 }

@@ -4,6 +4,7 @@ struct ModePicker: View {
     let target: CalendarInfo
     let mode: CopyMode
     let select: @MainActor (CopyMode) -> Void
+    @Environment(\.palette) private var palette
 
     var body: some View {
         HStack {
@@ -17,6 +18,8 @@ struct ModePicker: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
+            // Only real copies get the accent color.
+            .tint(mode == .off ? .gray : palette.accent)
         }
     }
 }
