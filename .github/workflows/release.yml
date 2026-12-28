@@ -1,0 +1,98 @@
+# Publishes a signed app on version tags and updates the Homebrew cask.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    outputs:
+      sha256: ${{ steps.zip.outputs.sha256 }}
+    env:
+      APP: .build/Calendar Blocker.app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test
+        run: make test
+
+      - name: Build
+        run: |
+          make app SWIFT_FLAGS="--arch arm64 --arch x86_64"
+          plutil -replace CFBundleShortVersionString -string "${GITHUB_REF_NAME#v}" "$APP/Contents/Info.plist"
+
+      # macOS ties the calendar access to this certificate. With another one, every user must allow access again.
+      - name: Sign
+        env:
+          SIGNING_P12: ${{ secrets.SIGNING_P12 }}
+          SIGNING_P12_PASSWORD: ${{ secrets.SIGNING_P12_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(openssl rand -hex 16)"
+          base64 -d <<< "$SIGNING_P12" > "$RUNNER_TEMP/signing.p12"
+          security create-keychain -p "$password" "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$SIGNING_P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          codesign --force --sign "Calendar Blocker Release" --keychain "$keychain" "$APP"
+          codesign --verify --strict --verbose=2 "$APP"
+          # A signature without a certificate would lose the calendar access on every update.
+          codesign -d -r- "$APP" 2>&1 | grep -E 'certificate (leaf|root)'
+
+      - name: Zip
+        id: zip
+        run: |
+          ditto -c -k --keepParent "$APP" CalendarBlocker.zip
+          echo "sha256=$(shasum -a 256 CalendarBlocker.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" CalendarBlocker.zip --verify-tag --generate-notes
+
+  cask:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The App is installed only on the tap repo.
+      - name: Create tap-publisher token
+        id: tap
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.TAP_CLIENT_ID }}
+          private-key: ${{ secrets.TAP_PRIVATE_KEY }}
+          owner: janosmiko
+          repositories: homebrew-tap
+          permission-contents: write
+
+      - name: Checkout the tap
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: janosmiko/homebrew-tap
+          token: ${{ steps.tap.outputs.token }}
+
+      - name: Update the cask
+        env:
+          SHA256: ${{ needs.release.outputs.sha256 }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          sed -i -E "s/^  version \".*\"/  version \"$version\"/; s/^  sha256 \".*\"/  sha256 \"$SHA256\"/" Casks/calendar-blocker.rb
+          # A second run of this job finds the cask up to date.
+          git diff --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Brew cask update for calendar-blocker version $GITHUB_REF_NAME"
+          git push

@@ -21,10 +21,10 @@ screenshots: ## Draw the README images in docs from invented events
 	SCREENSHOTS=1 RENDER_DIR="$(CURDIR)/docs" swift test --filter drawsTheScreenshots
 
 app: ## Build the unsigned app bundle in .build
-	swift build -c release
+	swift build -c release $(SWIFT_FLAGS)
 	rm -rf "$(BUNDLE)"
 	mkdir -p "$(BUNDLE)/Contents/MacOS" "$(BUNDLE)/Contents/Resources"
-	cp "$$(swift build -c release --show-bin-path)/CalendarBlocker" "$(BUNDLE)/Contents/MacOS/CalendarBlocker"
+	cp "$$(swift build -c release $(SWIFT_FLAGS) --show-bin-path)/CalendarBlocker" "$(BUNDLE)/Contents/MacOS/CalendarBlocker"
 	cp Support/Info.plist "$(BUNDLE)/Contents/Info.plist"
 	cp Support/AppIcon.icns "$(BUNDLE)/Contents/Resources/AppIcon.icns"
 
