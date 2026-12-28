@@ -14,7 +14,7 @@ final class EventKitGateway: CalendarGateway, @unchecked Sendable {
             let color = calendar.color?.usingColorSpace(.sRGB)
             return CalendarInfo(
                 id: calendar.calendarIdentifier, title: calendar.title, account: calendar.source?.title ?? "",
-                red: color?.redComponent ?? 0.5, green: color?.greenComponent ?? 0.5, blue: color?.blueComponent ?? 0.5,
+                red: Double(color?.redComponent ?? 0.5), green: Double(color?.greenComponent ?? 0.5), blue: Double(color?.blueComponent ?? 0.5),
                 isWritable: calendar.allowsContentModifications && !calendar.isSubscribed)
         }
         .sorted { ($0.account, $0.title) < ($1.account, $1.title) }

@@ -61,7 +61,19 @@ import Testing
             scroll.scrollWheel(with: try #require(NSEvent(cgEvent: event)))
             try await Task.sleep(for: .milliseconds(index == 0 ? 30 : 16))
         }
-        try await Task.sleep(for: .milliseconds(700))
+        try await settle(scroll)
+    }
+
+    /// Waits until the position is the same for 300 ms. A busy Mac needs more time for the animation.
+    private func settle(_ scroll: NSScrollView) async throws {
+        var last = scroll.contentView.bounds.origin
+        var still = 0
+        for _ in 0..<100 where still < 6 {
+            try await Task.sleep(for: .milliseconds(50))
+            let now = scroll.contentView.bounds.origin
+            still = now == last ? still + 1 : 0
+            last = now
+        }
     }
 
     @Test func scrollsTheDaysAndKeepsTheHour() async throws {
@@ -160,7 +172,7 @@ import Testing
         let wheelStart = offset.y
         let step = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -1, wheel2: 0, wheel3: 0))
         scroll.scrollWheel(with: try #require(NSEvent(cgEvent: step)))
-        try await Task.sleep(for: .milliseconds(1000))
+        try await settle(scroll)
         #expect(abs(offset.y - wheelStart - size) < 1)
 
         // A fast pinch sends many events before the next layout.

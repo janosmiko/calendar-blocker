@@ -15,7 +15,21 @@ A macOS menu bar app that copies the events you select to your other calendars. 
 
 ## Install
 
-You need macOS 15, a Swift 6 toolchain (Xcode 16 or later), and OpenSSL 3 (`brew install openssl@3`). There is no ready-made download.
+You need macOS 15 or later.
+
+```sh
+brew install --cask janosmiko/tap/calendar-blocker
+```
+
+The app has no Apple notarization, so macOS blocks the first start. Approve it once:
+
+1. Open Calendar Blocker, and close the warning.
+2. In System Settings, open "Privacy & Security" and click "Open Anyway".
+3. Allow full calendar access when macOS asks.
+
+### Build from source
+
+You need Xcode 27 or later and OpenSSL 3 (`brew install openssl@3`).
 
 ```sh
 git clone https://github.com/janosmiko/calendar-blocker.git
@@ -26,7 +40,7 @@ make reinstall
 
 `make cert` creates a self-signed certificate in your login keychain and trusts it for code signing. With it, macOS keeps the calendar access after each build.
 
-`make reinstall` installs the app in `~/Applications` and opens it. Allow full calendar access when macOS asks.
+`make reinstall` installs the app in `~/Applications` and opens it.
 
 ## Privacy
 
@@ -69,6 +83,8 @@ The app makes no network requests. macOS syncs the copies to your calendar accou
 ## Development
 
 Run `make help` to see all targets. `make test` runs the tests, and `make screenshots` draws the images above from invented events.
+
+To release a version, push a tag such as `v0.2.0`. GitHub Actions signs the app, publishes it, and updates the Homebrew cask.
 
 ## License
 
