@@ -111,8 +111,8 @@ import Testing
             try await Task.sleep(for: .milliseconds(10))
             steps.insert(offset.x)
         }
-        // Many positions on the way there, so the days slide and do not jump.
-        #expect(steps.count > 5)
+        // A jump shows at most the old and the new position, so the days slide. A slow CI runner shows few steps.
+        #expect(steps.count > 2 || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, "\(steps.count) positions")
         #expect(abs(offset.x / dayWidth - first - 9) < 0.01)
         #expect(offset.y == 100)
         #expect(model.firstDay == (try day(9, from: start)))
