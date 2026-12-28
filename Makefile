@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help build test app icon install reinstall cert
+.PHONY: help build test screenshots app icon install reinstall cert
 
 NAME := Calendar Blocker.app
 APP := $(HOME)/Applications/$(NAME)
@@ -8,13 +8,17 @@ export CALENDARBLOCKER_SIGN_IDENTITY := $(or $(CALENDARBLOCKER_SIGN_IDENTITY),Ca
 IDENTITY := $(CALENDARBLOCKER_SIGN_IDENTITY)
 
 help: ## Show this help
-	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
+	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
 
 build: ## Build the app
 	swift build
 
 test: ## Run the tests
 	swift test
+
+screenshots: ## Draw the README images in docs from invented events
+	mkdir -p docs
+	SCREENSHOTS=1 RENDER_DIR="$(CURDIR)/docs" swift test --filter drawsTheScreenshots
 
 app: ## Build the unsigned app bundle in .build
 	swift build -c release

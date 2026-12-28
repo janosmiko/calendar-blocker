@@ -80,6 +80,63 @@ import Testing
         }
     }
 
+    /// Draws the README images from invented events. Run it with `make screenshots`.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["SCREENSHOTS"] != nil))
+    func drawsTheScreenshots() async throws {
+        // Lasts until the process ends. The images must not depend on the region of the Mac.
+        UserDefaults.standard.setVolatileDomain(["AppleLocale": "en_GB"], forName: UserDefaults.argumentDomain)
+        UserDefaults.standard.register(defaults: [Highlight.key: true])
+        let folder = FileManager.default.temporaryDirectory.appending(path: "screenshots-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let gateway = FakeGateway()
+        gateway.clock = .now
+        gateway.calendarList = [
+            CalendarInfo(id: "acme", title: "Acme", account: "Google", red: 0.9, green: 0.3, blue: 0.25),
+            CalendarInfo(id: "globex", title: "Globex", account: "Exchange", red: 0.2, green: 0.45, blue: 0.95),
+            CalendarInfo(id: "initech", title: "Initech", account: "Google", red: 0.9, green: 0.6, blue: 0.1),
+            CalendarInfo(id: "home", title: "Personal", account: "iCloud", red: 0.6, green: 0.3, blue: 0.8),
+        ]
+        let blocker = try Blocker(gateway: gateway, file: StateFile(url: folder.appending(path: "state.json")))
+        _ = try await blocker.setDetailsAllowed(true, calendarID: "home")
+        let model = AppModel(blocker: blocker)
+        // The inbox shows only events that arrive after the first sync.
+        await model.sync()
+        // Next week, because the highlight and the inbox skip past events.
+        let nextWeek = try #require(Calendar.current.date(byAdding: .day, value: 7, to: .now))
+        let monday = try #require(Calendar.current.dateInterval(of: .weekOfYear, for: nextWeek)?.start)
+        let all = ["acme", "globex", "initech", "home"]
+        let events: [(day: Int, hour: Double, length: Double, calendar: String, title: String, targets: [String])] = [
+            (0, 9, 0.5, "acme", "Stand-up", all), (0, 10, 1.5, "globex", "Sprint planning", all),
+            (0, 14, 1, "initech", "Client call", all), (1, 9, 0.5, "acme", "Stand-up", all),
+            (1, 11, 1, "acme", "Design review", ["globex", "home"]), (1, 15, 1.5, "globex", "Architecture workshop", all),
+            (2, 9, 0.5, "acme", "Stand-up", all), (2, 10.5, 1, "initech", "Budget review", []),
+            (2, 13, 2, "globex", "Customer demo", all), (3, 9, 0.5, "acme", "Stand-up", all),
+            (3, 11, 1, "home", "Dentist", all), (3, 14.5, 1, "acme", "Interview", all),
+            (4, 9, 0.5, "acme", "Stand-up", all), (4, 10, 1, "globex", "Retrospective", []),
+            (4, 13, 1, "initech", "Release check", all), (5, 10, 2, "home", "Football match", []),
+        ]
+        for (index, event) in events.enumerated() {
+            let start = monday.addingTimeInterval(Double(event.day) * 86_400 + event.hour * 3600)
+            let source = EventSnapshot(localID: "s\(index)", externalID: "s\(index)", calendarID: event.calendar,
+                                       title: event.title, start: start, end: start.addingTimeInterval(event.length * 3600))
+            gateway.stored.append(source)
+            for target in event.targets where target != event.calendar {
+                #expect(await blocker.setMode(target == "home" ? .details : .busy, target: target, source: source) == nil)
+            }
+        }
+        await model.sync()
+        #expect(model.inboxCount == 3)
+        for dark in [false, true] {
+            let suffix = dark ? "dark" : "light"
+            // A closed week view forgets its week.
+            await model.handle(.open(monday))
+            try await draw(WeekView(model: model).frame(width: 1100, height: 700).environment(\.controlActiveState, .key), "week-\(suffix)", dark: dark)
+            try await draw(PopoverView(model: model).environment(\.controlActiveState, .key), "events-\(suffix)", dark: dark)
+            model.openInInbox(model.inbox.first?.id)
+            try await draw(PopoverView(model: model, showsInbox: true).environment(\.controlActiveState, .key), "inbox-\(suffix)", dark: dark)
+        }
+    }
+
     @Test(arguments: Highlight.allCases) func movesTheBorder(highlight: Highlight) throws {
         let view = MovingLineView(highlight: highlight, cornerRadius: 8)
         view.frame = NSRect(x: 0, y: 0, width: 200, height: 48)

@@ -2,6 +2,11 @@
 
 A macOS menu bar app that copies the events you select to your other calendars. It uses the accounts in Apple Calendar.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/week-dark.png"><img src="docs/week-light.png" alt="The week window with events from four calendars" width="100%"></picture>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/events-dark.png"><img src="docs/events-light.png" alt="The list of upcoming events in the menu bar" width="49%"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/inbox-dark.png"><img src="docs/inbox-light.png" alt="The inbox with the copy modes for a new event" width="49%"></picture>
+
 | Mode | The copy contains |
 |---|---|
 | Off | No copy |
@@ -10,10 +15,22 @@ A macOS menu bar app that copies the events you select to your other calendars. 
 
 ## Install
 
+You need macOS 15, a Swift 6 toolchain (Xcode 16 or later), and OpenSSL 3 (`brew install openssl@3`). There is no ready-made download.
+
 ```sh
+git clone https://github.com/janosmiko/calendar-blocker.git
+cd calendar-blocker
 make cert       # once
 make reinstall
 ```
+
+`make cert` creates a self-signed certificate in your login keychain and trusts it for code signing. With it, macOS keeps the calendar access after each build.
+
+`make reinstall` installs the app in `~/Applications` and opens it. Allow full calendar access when macOS asks.
+
+## Privacy
+
+The app makes no network requests. macOS syncs the copies to your calendar accounts. A Details copy shows the event to everyone who can see the target calendar.
 
 ## Use
 
@@ -48,3 +65,11 @@ make reinstall
 - The inbox and the reminders skip all-day events, declined events, hidden calendars, and events that were there when the app first saw the calendar.
 - In Settings, the "Tokyo Night" theme follows the light and dark mode of macOS, and "Tokyo Night Storm" is always dark. Calendars keep their own colors in every theme.
 - The app keeps its data in `~/Library/Application Support/CalendarBlocker/state.json`. Without this file, copies stop following their originals.
+
+## Development
+
+Run `make help` to see all targets. `make test` runs the tests, and `make screenshots` draws the images above from invented events.
+
+## License
+
+[MIT](LICENSE)
