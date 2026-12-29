@@ -62,6 +62,7 @@ The app makes no network requests. macOS syncs the copies to your calendar accou
 - Copies follow their original while the app runs. The app changes only your reply in an original, and only when you click a reply button.
 - The random reference code in the notes (`Ref: cb-...`) lets the app recognize its own copies.
 - For a calendar that is not personal, the app shows a warning each time you select Details. Your confirmation covers only that event or series.
+- A Details copy shows the code of a Google Meet room, not the link. With the link, Google gives the copy its own room and sends you an email.
 - A preset copies only Busy to a calendar that is not personal.
 - When you turn off "Personal" for a calendar, the app changes its Details copies from the past year to Busy.
 - The app makes at most 20 automatic changes per minute, because Google refuses faster ones. A daily series in four calendars takes about 18 minutes.

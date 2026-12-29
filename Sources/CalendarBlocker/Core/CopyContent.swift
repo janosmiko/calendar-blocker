@@ -24,16 +24,27 @@ struct CopyContent: Codable, Equatable, Sendable {
     static func details(_ source: EventSnapshot, tag: String) -> CopyContent {
         // EventKit does not promise an order, and a new order would cause a write on every sync.
         let guests = source.guests.isEmpty ? nil : "Guests: " + source.guests.sorted().joined(separator: ", ")
-        let notes = [source.notes.map(withoutMeetMarkers), guests, tag].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: "\n\n")
-        return CopyContent(title: source.title, start: source.start, end: source.end, isAllDay: source.isAllDay,
-                           timeZoneID: source.timeZoneID, location: source.location,
-                           notes: notes, url: source.url, isFree: source.isFree)
+        let text = source.notes.map { withoutMeetLinks(withoutMeetMarkers($0)) }
+        let urlText = source.url.map { withoutMeetLinks($0.absoluteString) }
+        let isMeetURL = urlText != source.url?.absoluteString
+        let urlCode = isMeetURL && text?.contains(urlText ?? "") != true ? urlText : nil
+        let notes = [text, urlCode, guests, tag].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: "\n\n")
+        return CopyContent(title: withoutMeetLinks(source.title), start: source.start, end: source.end, isAllDay: source.isAllDay,
+                           timeZoneID: source.timeZoneID, location: source.location.map(withoutMeetLinks),
+                           notes: notes, url: isMeetURL ? nil : source.url, isFree: source.isFree)
     }
 
-    /// Google gives an event with these markers a new Meet link and sends an email about it.
-    static func withoutMeetMarkers(_ notes: String) -> String {
+    private static func withoutMeetMarkers(_ notes: String) -> String {
         notes.replacing(/\s*(Please do not edit this section\.\s*)?-::~[~:]*::-\s*/, with: "\n\n")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Google gives a new event with the Meet link of another event its own room and sends an email about it.
+    /// The code alone does not cause this, and it still opens the original room.
+    private static func withoutMeetLinks(_ text: String) -> String {
+        text.replacing(/\n?(More phone numbers: )?https:\/\/tel\.meet\/[^\s<>"]*/, with: "")
+            .replacing(/(Join with Google Meet: )?(https?:\/\/)?meet\.google\.com\/([a-z]{3}-[a-z]{4}-[a-z]{3})(\?[^\s<>")]*)?/
+                .ignoresCase()) { "Google Meet code: \($0.output.3)" }
     }
 
     /// Google adds this block to a copy that has a Meet link of its own, and adds it again after every write.

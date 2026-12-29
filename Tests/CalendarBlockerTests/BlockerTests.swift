@@ -58,31 +58,59 @@ final class BlockerTests {
         #expect(gateway.only(in: "work4") == meeting)
     }
 
-    @Test func detailsKeepTheMeetLinkWithoutTheGoogleMarkers() async throws {
+    @Test func detailsKeepTheMeetCodeWithoutTheLinks() async throws {
         let marker = "-::~:~::~:~:~:~::~:~::-"
         meeting.notes = """
         Agenda
 
         \(marker)
-        Join with Google Meet: https://meet.google.com/abc-defg-hij
+        Join with Google Meet: https://meet.google.com/abc-defg-hij?authuser=0
         Or dial: 123
+        More phone numbers: https://tel.meet/abc-defg-hij?pin=456&hs=7
 
         Please do not edit this section.
         \(marker)
         """
+        meeting.location = "https://meet.google.com/abc-defg-hij"
+        meeting.url = URL(string: "https://meet.google.com/abc-defg-hij")
         gateway.stored = [meeting]
         try await copyEverywhere()
         let details = try #require(gateway.only(in: "personal1"))
+        #expect(details.location == "Google Meet code: abc-defg-hij")
+        #expect(details.url == nil)
         #expect(details.notes?.hasPrefix("""
         Agenda
 
-        Join with Google Meet: https://meet.google.com/abc-defg-hij
+        Google Meet code: abc-defg-hij
         Or dial: 123
 
         Guests: Ann, Bob
 
         Ref: cb-
         """) == true)
+    }
+
+    @Test func meetCodeThatIsOnlyInTheURLMovesToTheNotes() async throws {
+        meeting.notes = nil
+        meeting.url = URL(string: "https://meet.google.com/abc-defg-hij")
+        gateway.stored = [meeting]
+        try await copyEverywhere()
+        let details = try #require(gateway.only(in: "personal1"))
+        #expect(details.url == nil)
+        #expect(details.notes?.hasPrefix("Google Meet code: abc-defg-hij\n\nGuests: Ann, Bob\n\nRef: cb-") == true)
+    }
+
+    @Test func meetLinksInOtherFormsAlsoBecomeCodes() async throws {
+        meeting.title = "Sync meet.google.com/abc-defg-hij"
+        meeting.notes = "Join (HTTPS://Meet.Google.com/abc-defg-hij?authuser=0). Notes: https://example.com/a?b=1"
+        gateway.stored = [meeting]
+        try await copyEverywhere()
+        let details = try #require(gateway.only(in: "personal1"))
+        #expect(details.title == "Sync Google Meet code: abc-defg-hij")
+        #expect(details.notes?.hasPrefix(
+            "Join (Google Meet code: abc-defg-hij). Notes: https://example.com/a?b=1\n\nGuests") == true)
+        _ = await blocker.reconcile()
+        #expect(gateway.updates == 0)
     }
 
     @Test func detailsNeverReachACalendarWithoutThePermission() async throws {
